@@ -1,46 +1,55 @@
 # SDRS for shear resistance predictions
 
-Data and screening code for *In-Context Learning for Source-Aware Screening of Shear Resistance Overprediction in FRP-Strengthened RC Beams*.
+Data and code for *In-Context Learning for Source-Aware Screening of Shear Resistance Overprediction in FRP-Strengthened RC Beams*.
 
-## Run
+## Reproduce the results
 
-```sh
+Download the [repository archive](https://github.com/13y37ith/SDRS-Shear/archive/refs/heads/main.zip), extract it and run the following command in the extracted folder with Python 3.9 or later.
+
+~~~sh
 python sdrs.py
-```
+~~~
 
-Python 3.9 or later, standard library only. The script applies source-aware directional risk screening (SDRS) to saved out-of-fold predictions. It ranks 487 predictions per regressor and partition, selects 97 for review and then uses the measurements to evaluate the ranking. Model fitting is outside the scope of this example.
+The script uses only the Python standard library. It verifies the input files and reconstructs source-aware directional risk screening (SDRS) priorities from saved predictions and TabICLv2 conditional quantiles. The measurements enter the evaluation after ranking. The output covers point estimates for resistance prediction and screening. Model fitting and statistical resampling are outside the scope of the script.
 
-A severe overprediction satisfies `h / y - 1 > 0.20`. Capture is the fraction of severe overpredictions selected for review. Retained error is the mean of `max(h / y - 1, 0)` over the other 390 predictions. Each result averages 15 rates from three regressors and five partitions.
+## Evaluation
 
-| Distribution estimator | Direct capture | SDRS capture | SDRS retained error |
-| --- | ---: | ---: | ---: |
-| TabICLv2 | 30.27% | 43.57% | 9.43% |
-| QRF | 29.03% | 43.07% | 9.57% |
-| NGBoost | 23.11% | 37.17% | 10.37% |
+Five repetitions of 15-fold GroupKFold kept each experimental programme in a single fold. Out-of-fold results for each regressor are means over the five repetitions. The retrospective external assessment used 35 tests from six additional programmes and models fitted to all 487 development records.
 
-## Data
+| Regressor | Out-of-fold R² | External R² | Out-of-fold SDRS capture | External SDRS capture |
+|---|---:|---:|---:|---:|
+| RF | 0.877 | 0.870 | 43.42% | 4/8 |
+| XGBoost | 0.871 | 0.861 | 42.65% | 5/9 |
+| CatBoost | 0.886 | 0.891 | 42.33% | 5/6 |
 
-- [beams.csv](beams.csv) contains 487 test observations from 83 experimental programmes.
-- [external.csv](external.csv) contains the 35 observations from six additional programmes used for the external assessment. These are separate from the grouped analysis above.
-- [predictions.csv](predictions.csv) contains the 7,305 held-out predictions for RF, XGBoost and CatBoost. Each `seed` identifies a repetition of 15-fold GroupKFold. Each programme belongs to one test fold per repetition. Join to the main data by `row_id`.
+Resistance is evaluated in kN. Ratio and COV denote the mean and sample coefficient of variation of predicted-to-measured resistance. For each ranking, the review budget is 20% of the available predictions, rounded down. A severe overprediction satisfies `h / y − 1 > 0.20`. Capture is the fraction of severe events reviewed, and yield is the fraction of reviews identifying a severe event. Retained error is the mean positive part of the relative error among unreviewed predictions. AURC averages retained error over review fractions from 0 to 0.30.
 
-| Field | Definition |
-| --- | --- |
-| `row_id`, `study_id`, `specimen_name` | Observation, programme and specimen identifiers |
-| `bw`, `d`, `bt`, `ht` | Web width, effective depth, flange width and flange thickness (mm) |
-| `a_d` | Shear span divided by effective depth |
-| `fc`, `fyw` | Concrete compressive strength and stirrup yield strength (MPa) |
-| `rho_w`, `rho_l`, `rho_f` | Transverse steel, longitudinal steel and FRP reinforcement ratios (fractions) |
-| `E_f`, `epsilon_fu` | FRP elastic modulus (GPa) and rupture strain (fraction) |
-| `fibre_type`, `layout` | Fibre system and layout (`SB` side bonding, `U` U-wrap, `F` full wrap) |
-| `V_kN`, `y` | Measured shear force (kN) and nominal shear stress `1000 V_kN / (bw d)` (MPa) |
-| `h`, `pi`, `w`, `B` | Predicted nominal shear stress (MPa), training event rate, programme support weight and within-programme engineering contrast |
-| `*_L`, `*_I` | Lower-tail probabilities for the capped log-normalised and full original-scale branches at the 20% tolerance |
+| Assessment | Reviews per ranking | SDRS capture | Native capture | SDRS retained error | Native retained error |
+|---|---:|---:|---:|---:|---:|
+| Grouped | 97 of 487 | 42.80% | 35.17% | 11.43% | 13.13% |
+| External | 7 of 35 | 62.96% | 43.98% | 5.01% | 8.11% |
 
-Blank cells denote missing measurements. Direct ranking uses `*_I`. SDRS pools both probabilities within each programme and accounts for training support, the engineering contrast and the local probability offset.
+Native ranks by the lower-tail probability from the full TabICLv2 context. Both methods resolve ties by ascending `row_id`. The grouped screening results above average 15 regressor–partition estimates. External results average three regressor-specific estimates. Capture gains are expressed in percentage points.
+
+## Files
+
+* [`beams.csv`](beams.csv) and [`external.csv`](external.csv) contain 487 tests from 83 programmes and 35 tests from six additional programmes. The identifiers are `row_id`, `study_id` and `specimen_name`. Blank cells denote unavailable measurements.
+* [`predictions.csv`](predictions.csv) contains 7305 grouped predictions and 105 external predictions. Partitions 51215–51219 identify the five grouped splits, with folds 1–15. Partition and fold zero identify external predictions. The six conventional comparator scores are supplied for the grouped analysis. Join predictions to measurements by `row_id` and to quantiles by `partition` and `row_id`.
+* [`quantiles.csv.gz`](quantiles.csv.gz) contains conditional quantiles at probabilities 0.01–0.99, shared across regressors within each partition and beam. The full training context uses nominal stress Y. The capped context uses ln(Y/s), with at most eight records per programme. Three additional capped views supply Y/s, Y and ln(Y) for the pooled comparator. The scale s is in MPa.
+
+| Fields | Definition |
+|---|---|
+| `bw`, `d`, `a_d` | Web width and effective depth in mm, and shear span divided by effective depth |
+| `fc`, `fyw`, `E_f` | Concrete and stirrup strengths in MPa, and FRP elastic modulus in GPa |
+| `rho_w`, `rho_l`, `rho_f`, `epsilon_fu` | Transverse steel, longitudinal steel and FRP reinforcement ratios, and FRP rupture strain, all as fractions |
+| `fibre_type`, `layout` | Fibre system and layout, coded SB for side bonding, U for U-wrap and F for full wrap |
+| `V_kN`, `y`, `h` | Measured shear resistance, measured nominal shear stress and predicted nominal shear stress. Stress in MPa equals 1000 times resistance in kN divided by bw × d. |
+| `pi`, `w`, `eta` | Cross-fitted training event rate, programme support weight and reinforcement range factor |
+| `delta_E`, `gamma`, `B` | Excess free-end exposure, common exposure slope and within-programme log-stress contrast |
+| `R` | Reference SDRS priority used only to verify the reconstructed score |
 
 ## Sources
 
-The main data were adapted from Supplementary file 1 of [Freire, Lima and de Oliveira (2026)](https://doi.org/10.1007/s41024-026-00864-0), published under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Duplicate and unresolved records were excluded, selected material properties and loads were corrected, and programme identifiers were assigned. The numeric suffix of each `FRP_r` identifier gives the original worksheet row.
+The main data were adapted from Supplementary file 1 of [Freire, Lima and de Oliveira](https://doi.org/10.1007/s41024-026-00864-0) under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Duplicate and unresolved records were excluded, selected properties and loads were corrected, and programme identifiers were assigned. Eight unverified zero longitudinal reinforcement ratios are recorded as missing. The numeric suffix of each `FRP_r` identifier gives the original worksheet row.
 
-External programmes follow [Texas](https://library.ctr.utexas.edu/ctr-publications/0-6306-1.pdf), [Teo](https://doi.org/10.2174/1874149501711010143), [Chalioris](https://doi.org/10.3390/fib8020013), [Hu](https://doi.org/10.3389/fmats.2020.00292), [Sayed](https://doi.org/10.28991/cej-2020-03091507) and [Yilmaz](https://doi.org/10.3390/buildings13112744).
+External measurements were compiled from [Texas](https://library.ctr.utexas.edu/ctr-publications/0-6306-1.pdf), [Teo](https://doi.org/10.2174/1874149501711010143), [Chalioris](https://doi.org/10.3390/fib8020013), [Hu](https://doi.org/10.3389/fmats.2020.00292), [Sayed](https://doi.org/10.28991/cej-2020-03091507) and [Yılmaz](https://doi.org/10.3390/buildings13112744).
